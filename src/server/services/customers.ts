@@ -1,7 +1,9 @@
 import { getDb, transaction, type Db } from "@/server/db/connection";
 import {
   createCustomer,
+  findCompanyByName,
   findDuplicateCustomers,
+  getCompany,
   getCustomer,
   recordActivity,
   recordAuditEvent,
@@ -41,8 +43,9 @@ export function createSharedCustomer(
   if (duplicates.length > 0 && !options.allowDuplicates) {
     return { customer: duplicates[0], duplicates };
   }
+  const companyId = resolveCompanyId(organizationId, input.companyId, db);
   const customer = transaction(() => {
-    const created = createCustomer(organizationId, input, db);
+    const created = createCustomer(organizationId, { ...input, companyId }, db);
     recordActivity(
       {
         organizationId,
@@ -68,10 +71,14 @@ export function updateSharedCustomer(
   options: { userId?: string | null } = {},
   db: Db = getDb(),
 ): void {
-  if (!getCustomer(organizationId, id, db)) throw new Error("Customer not found");
+  const existing = getCustomer(organizationId, id, db);
+  if (!existing) throw new Error("Customer not found");
   if (!input.name?.trim()) throw new Error("Customer name is required");
+  // An absent companyId keeps the stored link; an explicit value is validated.
+  const companyId =
+    input.companyId === undefined ? existing.company_id : resolveCompanyId(organizationId, input.companyId, db);
   transaction(() => {
-    updateCustomer(organizationId, id, input, db);
+    updateCustomer(organizationId, id, { ...input, companyId }, db);
     recordAuditEvent(
       {
         organizationId,
@@ -83,6 +90,18 @@ export function updateSharedCustomer(
       db,
     );
   }, db);
+}
+
+function resolveCompanyId(
+  organizationId: string,
+  companyId: string | null | undefined,
+  db: Db,
+): string | null {
+  if (!companyId) return null;
+  if (!getCompany(organizationId, companyId, db)) {
+    throw new Error("Selected company does not exist");
+  }
+  return companyId;
 }
 
 /**
@@ -125,6 +144,9 @@ export function mergeCustomers(
     repoint(
       "UPDATE leads SET converted_customer_id = ? WHERE organization_id = ? AND converted_customer_id = ?",
     );
+    db.prepare(
+      "UPDATE attachments SET entity_id = ? WHERE organization_id = ? AND entity_type = 'customer' AND entity_id = ?",
+    ).run(targetId, organizationId, sourceId);
     db.prepare("DELETE FROM contact_profiles WHERE organization_id = ? AND customer_id = ?").run(
       organizationId,
       sourceId,
@@ -213,9 +235,17 @@ export function importCustomersFromCsv(
       result.skipped += 1;
       return;
     }
+    const company = companyName ? findCompanyByName(organizationId, companyName, db) : null;
     createSharedCustomer(
       organizationId,
-      { name, email, phone, companyName, notes },
+      {
+        name,
+        email,
+        phone,
+        companyName,
+        companyId: company?.id ?? null,
+        notes,
+      },
       { userId: options.userId ?? null, sourceApp: "crm" },
       db,
     );

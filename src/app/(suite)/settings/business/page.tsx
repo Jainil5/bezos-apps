@@ -1,8 +1,12 @@
 import { requireOrganization } from "@/server/session";
 import { getBusinessProfile, listBranches } from "@/server/repositories/shared";
-import { createBranchAction, updateBusinessSettingsAction } from "@/server/actions/shared";
+import {
+  createBranchAction,
+  setBranchActiveAction,
+  updateBusinessSettingsAction,
+} from "@/server/actions/shared";
 import { feedback, type SearchParams } from "@/lib/feedback";
-import { Card, Feedback, Field, PageHeader } from "@/components/ui";
+import { Card, Feedback, Field, PageHeader, StatusBadge } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 
 export const dynamic = "force-dynamic";
@@ -96,6 +100,8 @@ export default async function BusinessSettingsPage({
                   <th>Name</th>
                   <th>Address</th>
                   <th>Phone</th>
+                  <th>Status</th>
+                  <th>Change</th>
                 </tr>
               </thead>
               <tbody>
@@ -104,6 +110,23 @@ export default async function BusinessSettingsPage({
                     <td>{branch.name}</td>
                     <td>{branch.address ?? "—"}</td>
                     <td>{branch.phone ?? "—"}</td>
+                    <td>
+                      <StatusBadge status={branch.is_active ? "active" : "inactive"} />
+                    </td>
+                    <td>
+                      <form action={setBranchActiveAction}>
+                        <input type="hidden" name="branchId" value={branch.id} />
+                        <input type="hidden" name="returnTo" value="/settings/business" />
+                        <input
+                          type="hidden"
+                          name="isActive"
+                          value={branch.is_active ? "false" : "true"}
+                        />
+                        <SubmitButton className="btn btn-ghost btn-sm">
+                          {branch.is_active ? "Deactivate" : "Activate"}
+                        </SubmitButton>
+                      </form>
+                    </td>
                   </tr>
                 ))}
               </tbody>

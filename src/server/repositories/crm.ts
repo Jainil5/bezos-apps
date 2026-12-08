@@ -43,6 +43,7 @@ export interface LeadRow {
   email: string | null;
   phone: string | null;
   company_name: string | null;
+  company_id: string | null;
   source: string | null;
   interest: string | null;
   status: string;
@@ -373,6 +374,7 @@ export function createLead(
     email?: string | null;
     phone?: string | null;
     companyName?: string | null;
+    companyId?: string | null;
     source?: string | null;
     interest?: string | null;
     status?: string;
@@ -390,6 +392,7 @@ export function createLead(
     email: input.email?.trim() || null,
     phone: input.phone?.trim() || null,
     company_name: input.companyName?.trim() || null,
+    company_id: input.companyId ?? null,
     source: input.source?.trim() || null,
     interest: input.interest?.trim() || null,
     status: input.status ?? "new",
@@ -404,10 +407,10 @@ export function createLead(
   };
   db.prepare(
     `INSERT INTO leads
-       (id, organization_id, name, email, phone, company_name, source, interest, status,
+       (id, organization_id, name, email, phone, company_name, company_id, source, interest, status,
         owner_user_id, priority, notes, converted_customer_id, converted_deal_id, converted_at,
         created_at, updated_at)
-     VALUES (@id, @organization_id, @name, @email, @phone, @company_name, @source, @interest, @status,
+     VALUES (@id, @organization_id, @name, @email, @phone, @company_name, @company_id, @source, @interest, @status,
              @owner_user_id, @priority, @notes, @converted_customer_id, @converted_deal_id, @converted_at,
              @created_at, @updated_at)`,
   ).run(lead);
@@ -424,7 +427,12 @@ export function getLead(organizationId: string, id: string, db: Db = getDb()): L
 
 export function listLeads(
   organizationId: string,
-  filters: { status?: string; search?: string } = {},
+  filters: {
+    status?: string;
+    search?: string;
+    companyId?: string;
+    ownerUserId?: string;
+  } = {},
   db: Db = getDb(),
 ): LeadRow[] {
   const params: unknown[] = [organizationId];
@@ -432,6 +440,14 @@ export function listLeads(
   if (filters.status) {
     sql += " AND status = ?";
     params.push(filters.status);
+  }
+  if (filters.companyId) {
+    sql += " AND company_id = ?";
+    params.push(filters.companyId);
+  }
+  if (filters.ownerUserId) {
+    sql += " AND owner_user_id = ?";
+    params.push(filters.ownerUserId);
   }
   if (filters.search?.trim()) {
     sql += " AND (name LIKE ? OR email LIKE ? OR phone LIKE ? OR company_name LIKE ?)";
@@ -598,7 +614,16 @@ export function getDeal(organizationId: string, id: string, db: Db = getDb()): D
 
 export function listDeals(
   organizationId: string,
-  filters: { pipelineId?: string; stageId?: string; status?: string; customerId?: string } = {},
+  filters: {
+    pipelineId?: string;
+    stageId?: string;
+    status?: string;
+    customerId?: string;
+    companyId?: string;
+    ownerUserId?: string;
+    closeFrom?: string;
+    closeTo?: string;
+  } = {},
   db: Db = getDb(),
 ): DealRow[] {
   const params: unknown[] = [organizationId];
@@ -618,6 +643,22 @@ export function listDeals(
   if (filters.customerId) {
     sql += " AND customer_id = ?";
     params.push(filters.customerId);
+  }
+  if (filters.companyId) {
+    sql += " AND company_id = ?";
+    params.push(filters.companyId);
+  }
+  if (filters.ownerUserId) {
+    sql += " AND owner_user_id = ?";
+    params.push(filters.ownerUserId);
+  }
+  if (filters.closeFrom) {
+    sql += " AND expected_close_date IS NOT NULL AND expected_close_date >= ?";
+    params.push(filters.closeFrom);
+  }
+  if (filters.closeTo) {
+    sql += " AND expected_close_date IS NOT NULL AND expected_close_date <= ?";
+    params.push(filters.closeTo);
   }
   sql += " ORDER BY created_at DESC";
   return db.prepare(sql).all(...params) as DealRow[];
@@ -753,7 +794,10 @@ export function listTasks(
     customerId?: string;
     dealId?: string;
     leadId?: string;
+    companyId?: string;
+    assignedUserId?: string;
     dueBefore?: string;
+    dueAfter?: string;
   } = {},
   db: Db = getDb(),
 ): TaskRow[] {
@@ -775,9 +819,21 @@ export function listTasks(
     sql += " AND lead_id = ?";
     params.push(filters.leadId);
   }
+  if (filters.companyId) {
+    sql += " AND company_id = ?";
+    params.push(filters.companyId);
+  }
+  if (filters.assignedUserId) {
+    sql += " AND assigned_user_id = ?";
+    params.push(filters.assignedUserId);
+  }
   if (filters.dueBefore) {
     sql += " AND due_at IS NOT NULL AND due_at <= ?";
     params.push(filters.dueBefore);
+  }
+  if (filters.dueAfter) {
+    sql += " AND due_at IS NOT NULL AND due_at >= ?";
+    params.push(filters.dueAfter);
   }
   sql += " ORDER BY COALESCE(due_at, created_at) ASC";
   return db.prepare(sql).all(...params) as TaskRow[];

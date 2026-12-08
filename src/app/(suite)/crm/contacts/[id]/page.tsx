@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { requireOrganization } from "@/server/session";
 import {
   getCustomer,
+  listCompanies,
   listCustomerActivities,
   listCustomers,
+  listOrganizationUsers,
 } from "@/server/repositories/shared";
 import {
   getContactProfile,
@@ -24,13 +26,14 @@ import {
   setCustomFieldValueAction,
   updateContactProfileAction,
 } from "@/server/actions/crm";
-import { mergeCustomersAction } from "@/server/actions/shared";
+import { mergeCustomersAction, updateCustomerAction } from "@/server/actions/shared";
 import { customerOutstandingMinor } from "@/server/services/invoicer";
 import { effectiveInvoiceStatus } from "@/domain/document-math";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, todayDateString } from "@/lib/date";
 import { feedback, type SearchParams } from "@/lib/feedback";
 import { SubmitButton } from "@/components/submit-button";
+import { AttachmentsCard } from "@/components/attachments";
 import {
   Badge,
   Card,
@@ -90,6 +93,9 @@ export default async function ContactDetailPage({
   const crmActivities = listCrmActivities(organization.id, { customerId: customer.id, limit: 40 });
   const outstandingMinor = customerOutstandingMinor(organization.id, customer.id);
   const contacts = listCustomers(organization.id, { limit: 500 });
+  const companies = listCompanies(organization.id);
+  const owners = listOrganizationUsers(organization.id);
+  const back = `/crm/contacts/${customer.id}`;
 
   return (
     <div className="stack">
@@ -120,11 +126,71 @@ export default async function ContactDetailPage({
       </div>
 
       <div className="grid grid-2">
+        <Card
+          title="Contact details"
+          description="Shared customer fields. Invoicer and Reviews AI read the same record."
+        >
+          <form action={updateCustomerAction} className="stack">
+            <input type="hidden" name="customerId" value={customer.id} />
+            <input type="hidden" name="returnTo" value={back} />
+            <div className="form-grid">
+              <Field label="Name" htmlFor="contact-name">
+                <input id="contact-name" name="name" className="input" defaultValue={customer.name} required />
+              </Field>
+              <Field label="Email" htmlFor="contact-email">
+                <input id="contact-email" name="email" type="email" className="input" defaultValue={customer.email ?? ""} />
+              </Field>
+              <Field label="Phone" htmlFor="contact-phone">
+                <input id="contact-phone" name="phone" className="input" defaultValue={customer.phone ?? ""} />
+              </Field>
+              <Field label="Company" htmlFor="contact-company">
+                <input id="contact-company" name="companyName" className="input" defaultValue={customer.company_name ?? ""} />
+              </Field>
+              <Field label="Link to company record" htmlFor="contact-company-link">
+                <select id="contact-company-link" name="companyId" className="select" defaultValue={customer.company_id ?? ""}>
+                  <option value="">None</option>
+                  {companies.map((company) => (
+                    <option key={company.id} value={company.id}>
+                      {company.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Notes" htmlFor="contact-notes">
+                <input id="contact-notes" name="notes" className="input" defaultValue={customer.notes ?? ""} />
+              </Field>
+            </div>
+            <div className="row">
+              <SubmitButton>Save contact</SubmitButton>
+              {customer.company_id ? (
+                <Link className="btn btn-ghost btn-sm" href={`/crm/companies/${customer.company_id}`}>
+                  Open company
+                </Link>
+              ) : null}
+            </div>
+          </form>
+        </Card>
+
         <Card title="Contact profile" description="CRM-only fields. The customer record itself is shared.">
           <form action={updateContactProfileAction} className="stack">
             <input type="hidden" name="customerId" value={customer.id} />
             <input type="hidden" name="returnTo" value={`/crm/contacts/${customer.id}`} />
             <div className="form-grid">
+              <Field label="Owner" htmlFor="contact-owner">
+                <select
+                  id="contact-owner"
+                  name="ownerUserId"
+                  className="select"
+                  defaultValue={profile?.owner_user_id ?? ""}
+                >
+                  <option value="">Unassigned</option>
+                  {owners.map((owner) => (
+                    <option key={owner.id} value={owner.id}>
+                      {owner.display_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <Field label="Lifecycle stage" htmlFor="lifecycleStage">
                 <select
                   id="lifecycleStage"
@@ -487,6 +553,15 @@ export default async function ContactDetailPage({
           </div>
         )}
       </Card>
+
+      <AttachmentsCard
+        organizationId={organization.id}
+        entityType="customer"
+        entityId={customer.id}
+        returnTo={back}
+        timeZone={organization.timezone}
+        idPrefix="contact"
+      />
 
       <Card title="Merge duplicate" description="Move every app record to another contact and delete this one.">
         <form action={mergeCustomersAction} className="row">

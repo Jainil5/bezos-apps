@@ -2,10 +2,12 @@
 
 import { requireOrganization } from "@/server/session";
 import {
+  addCampaignAudienceMember,
   addDealLineItem,
   addInternalConversationNote,
   addManualMessage,
   assignConversation,
+  assignTask,
   completeTask,
   convertLeadToCustomer,
   createCampaignDraft,
@@ -18,9 +20,14 @@ import {
   logCrmActivity,
   markCampaignManuallyCompleted,
   moveDealToStage,
+  removeCampaignAudienceMember,
+  saveContactProfile,
   setConversationStatus,
+  setDealOwner,
   setLeadStatus,
   startConversation,
+  tagConversation,
+  updateLeadDetails,
 } from "@/server/services/crm";
 import {
   createCustomFieldDefinition,
@@ -30,7 +37,6 @@ import {
   listPipelineStages,
   setCustomerTag,
   setCustomFieldValue,
-  upsertContactProfile,
 } from "@/server/repositories/crm";
 import {
   createAutomationRule,
@@ -66,9 +72,11 @@ export async function createLeadAction(formData: FormData): Promise<void> {
         email: optional(formData, "email"),
         phone: optional(formData, "phone"),
         companyName: optional(formData, "companyName"),
+        companyId: optional(formData, "companyId"),
         source: optional(formData, "source"),
         interest: optional(formData, "interest"),
         status: text(formData, "status") || "new",
+        ownerUserId: optional(formData, "ownerUserId"),
         priority: text(formData, "priority") || "medium",
         notes: optional(formData, "notes"),
       },
@@ -78,6 +86,29 @@ export async function createLeadAction(formData: FormData): Promise<void> {
     fail(back, error);
   }
   done(back, "Lead added");
+}
+
+export async function updateLeadAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const back = returnTo(formData, "/crm/leads");
+  try {
+    const input: Parameters<typeof updateLeadDetails>[2] = {
+      ownerUserId: optional(formData, "ownerUserId"),
+    };
+    if (formData.has("name")) input.name = text(formData, "name");
+    if (formData.has("email")) input.email = optional(formData, "email");
+    if (formData.has("phone")) input.phone = optional(formData, "phone");
+    if (formData.has("companyName")) input.companyName = optional(formData, "companyName");
+    if (formData.has("companyId")) input.companyId = optional(formData, "companyId");
+    if (formData.has("source")) input.source = optional(formData, "source");
+    if (formData.has("interest")) input.interest = optional(formData, "interest");
+    if (formData.has("priority")) input.priority = text(formData, "priority") || "medium";
+    if (formData.has("notes")) input.notes = optional(formData, "notes");
+    updateLeadDetails(organization.id, text(formData, "leadId"), input, { userId: user.id });
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Lead updated");
 }
 
 export async function setLeadStatusAction(formData: FormData): Promise<void> {
@@ -139,6 +170,7 @@ export async function createDealAction(formData: FormData): Promise<void> {
         title: text(formData, "title"),
         valueMinor: parseMoneyToMinor(text(formData, "value") || "0", organization.currency),
         expectedCloseDate: optional(formData, "expectedCloseDate"),
+        ownerUserId: optional(formData, "ownerUserId"),
         notes: optional(formData, "notes"),
       },
       { userId: user.id },
@@ -147,6 +179,18 @@ export async function createDealAction(formData: FormData): Promise<void> {
     fail(back, error);
   }
   done(back, "Deal created");
+}
+
+export async function setDealOwnerAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const dealId = text(formData, "dealId");
+  const back = returnTo(formData, `/crm/deals/${dealId}`);
+  try {
+    setDealOwner(organization.id, dealId, optional(formData, "ownerUserId"), { userId: user.id });
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Deal owner updated");
 }
 
 export async function moveDealAction(formData: FormData): Promise<void> {
@@ -215,6 +259,7 @@ export async function createTaskAction(formData: FormData): Promise<void> {
         taskType: text(formData, "taskType") || "follow_up",
         dueAt: dueDate ? `${dueDate}T09:00:00.000Z` : null,
         priority: text(formData, "priority") || "medium",
+        assignedUserId: optional(formData, "assignedUserId"),
         customerId: optional(formData, "customerId"),
         leadId: optional(formData, "leadId"),
         companyId: optional(formData, "companyId"),
@@ -226,6 +271,22 @@ export async function createTaskAction(formData: FormData): Promise<void> {
     fail(back, error);
   }
   done(back, "Task added");
+}
+
+export async function assignTaskAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const back = returnTo(formData, "/crm/tasks");
+  try {
+    assignTask(
+      organization.id,
+      text(formData, "taskId"),
+      optional(formData, "assignedUserId"),
+      { userId: user.id },
+    );
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Task assigned");
 }
 
 export async function completeTaskAction(formData: FormData): Promise<void> {
@@ -368,6 +429,24 @@ export async function addConversationNoteAction(formData: FormData): Promise<voi
   done(back, "Internal note added");
 }
 
+export async function setConversationTagAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const conversationId = text(formData, "conversationId");
+  const back = returnTo(formData, `/crm/inbox/${conversationId}`);
+  try {
+    tagConversation(
+      organization.id,
+      conversationId,
+      text(formData, "tagId"),
+      checkbox(formData, "enabled"),
+      { userId: user.id },
+    );
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Conversation tags updated");
+}
+
 export async function createTemplateAction(formData: FormData): Promise<void> {
   const { organization } = await requireOrganization();
   const back = returnTo(formData, "/crm/campaigns");
@@ -418,6 +497,40 @@ export async function completeCampaignAction(formData: FormData): Promise<void> 
     fail(back, error);
   }
   done(back, "Campaign marked as manually completed");
+}
+
+export async function addCampaignAudienceAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const campaignId = text(formData, "campaignId");
+  const back = returnTo(formData, `/crm/campaigns/${campaignId}`);
+  try {
+    addCampaignAudienceMember(
+      organization.id,
+      campaignId,
+      text(formData, "customerId"),
+      { userId: user.id },
+    );
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Planned recipient added. Nothing was sent.");
+}
+
+export async function removeCampaignAudienceAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const campaignId = text(formData, "campaignId");
+  const back = returnTo(formData, `/crm/campaigns/${campaignId}`);
+  try {
+    removeCampaignAudienceMember(
+      organization.id,
+      campaignId,
+      text(formData, "customerId"),
+      { userId: user.id },
+    );
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Planned recipient removed");
 }
 
 export async function createAutomationRuleAction(formData: FormData): Promise<void> {
@@ -537,16 +650,22 @@ export async function setCustomerTagAction(formData: FormData): Promise<void> {
 }
 
 export async function updateContactProfileAction(formData: FormData): Promise<void> {
-  const { organization } = await requireOrganization();
+  const { organization, user } = await requireOrganization();
   const customerId = text(formData, "customerId");
   const back = returnTo(formData, `/crm/contacts/${customerId}`);
   try {
-    upsertContactProfile(organization.id, customerId, {
-      lifecycleStage: text(formData, "lifecycleStage") || "prospect",
-      status: text(formData, "status") || "active",
-      source: optional(formData, "source"),
-      sourceDetail: optional(formData, "sourceDetail"),
-    });
+    saveContactProfile(
+      organization.id,
+      customerId,
+      {
+        ownerUserId: optional(formData, "ownerUserId"),
+        lifecycleStage: text(formData, "lifecycleStage") || "prospect",
+        status: text(formData, "status") || "active",
+        source: optional(formData, "source"),
+        sourceDetail: optional(formData, "sourceDetail"),
+      },
+      { userId: user.id },
+    );
   } catch (error) {
     fail(back, error);
   }

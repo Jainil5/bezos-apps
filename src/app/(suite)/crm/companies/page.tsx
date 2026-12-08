@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { requireOrganization } from "@/server/session";
-import { listCompanies } from "@/server/repositories/shared";
+import { countCustomers, listCompanies } from "@/server/repositories/shared";
 import { createCompanyAction } from "@/server/actions/shared";
 import { feedback, type SearchParams } from "@/lib/feedback";
 import { SubmitButton } from "@/components/submit-button";
@@ -70,16 +71,22 @@ export default async function CompaniesPage({
                   <th>Email</th>
                   <th>Phone</th>
                   <th>Website</th>
+                  <th className="num">Contacts</th>
                 </tr>
               </thead>
               <tbody>
                 {companies.map((company) => (
                   <tr key={company.id}>
-                    <td>{company.name}</td>
+                    <td>
+                      <Link href={`/crm/companies/${company.id}`}>{company.name}</Link>
+                    </td>
                     <td>{company.industry ?? "—"}</td>
                     <td>{company.email ?? "—"}</td>
                     <td>{company.phone ?? "—"}</td>
                     <td>{company.website ?? "—"}</td>
+                    <td className="num">
+                      {countCustomers(organization.id, { companyId: company.id })}
+                    </td>
                   </tr>
                 ))}
               </tbody>

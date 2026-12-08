@@ -9,10 +9,11 @@ import {
   updateSharedCustomer,
 } from "@/server/services/customers";
 import { updateOrganizationSettings } from "@/server/services/organization";
+import { createCompanyRecord, updateCompanyRecord } from "@/server/services/companies";
 import {
   createBranch,
-  createCompany,
   createProduct,
+  setBranchActive,
   updateProduct,
 } from "@/server/repositories/shared";
 import {
@@ -58,6 +59,7 @@ export async function createCustomerAction(formData: FormData): Promise<void> {
         email: parsed.email || null,
         phone: parsed.phone || null,
         companyName: parsed.companyName || null,
+        companyId: optional(formData, "companyId"),
         notes: parsed.notes || null,
       },
       {
@@ -97,6 +99,7 @@ export async function updateCustomerAction(formData: FormData): Promise<void> {
         email: parsed.email || null,
         phone: parsed.phone || null,
         companyName: parsed.companyName || null,
+        companyId: optional(formData, "companyId"),
         notes: parsed.notes || null,
       },
       { userId: user.id },
@@ -205,24 +208,51 @@ export async function updateProductAction(formData: FormData): Promise<void> {
 }
 
 export async function createCompanyAction(formData: FormData): Promise<void> {
-  const { organization } = await requireOrganization();
+  const { organization, user } = await requireOrganization();
   const back = returnTo(formData, "/crm/companies");
   try {
-    const name = text(formData, "name");
-    if (!name) throw new Error("Company name is required");
-    createCompany(organization.id, {
-      name,
-      website: optional(formData, "website"),
-      industry: optional(formData, "industry"),
-      phone: optional(formData, "phone"),
-      email: optional(formData, "email"),
-      address: optional(formData, "address"),
-      notes: optional(formData, "notes"),
-    });
+    createCompanyRecord(
+      organization.id,
+      {
+        name: text(formData, "name"),
+        website: optional(formData, "website"),
+        industry: optional(formData, "industry"),
+        phone: optional(formData, "phone"),
+        email: optional(formData, "email"),
+        address: optional(formData, "address"),
+        notes: optional(formData, "notes"),
+      },
+      { userId: user.id },
+    );
   } catch (error) {
     fail(back, error);
   }
   done(back, "Company added");
+}
+
+export async function updateCompanyAction(formData: FormData): Promise<void> {
+  const { organization, user } = await requireOrganization();
+  const companyId = text(formData, "companyId");
+  const back = returnTo(formData, `/crm/companies/${companyId}`);
+  try {
+    updateCompanyRecord(
+      organization.id,
+      companyId,
+      {
+        name: text(formData, "name"),
+        website: optional(formData, "website"),
+        industry: optional(formData, "industry"),
+        phone: optional(formData, "phone"),
+        email: optional(formData, "email"),
+        address: optional(formData, "address"),
+        notes: optional(formData, "notes"),
+      },
+      { userId: user.id },
+    );
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Company updated");
 }
 
 export async function createBranchAction(formData: FormData): Promise<void> {
@@ -240,6 +270,21 @@ export async function createBranchAction(formData: FormData): Promise<void> {
     fail(back, error);
   }
   done(back, "Branch added");
+}
+
+export async function setBranchActiveAction(formData: FormData): Promise<void> {
+  const { organization } = await requireOrganization();
+  const back = returnTo(formData, "/settings/business");
+  try {
+    setBranchActive(
+      organization.id,
+      text(formData, "branchId"),
+      checkbox(formData, "isActive"),
+    );
+  } catch (error) {
+    fail(back, error);
+  }
+  done(back, "Branch updated");
 }
 
 export async function updateBusinessSettingsAction(formData: FormData): Promise<void> {

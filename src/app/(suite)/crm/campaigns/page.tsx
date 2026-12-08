@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireOrganization } from "@/server/session";
 import {
   listCampaignRecipients,
@@ -162,7 +163,7 @@ export default async function CampaignsPage({
                 {campaigns.map((campaign) => (
                   <tr key={campaign.id}>
                     <td>
-                      {campaign.name}
+                      <Link href={`/crm/campaigns/${campaign.id}`}>{campaign.name}</Link>
                       {campaign.notes ? <div className="subtle">{campaign.notes}</div> : null}
                     </td>
                     <td>{campaign.channel}</td>

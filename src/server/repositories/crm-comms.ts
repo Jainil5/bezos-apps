@@ -1,6 +1,7 @@
 import { getDb, type Db } from "@/server/db/connection";
 import { newId } from "@/server/db/ids";
 import { nowIso } from "@/lib/date";
+import type { TagRow } from "./crm";
 
 export interface ConversationRow {
   id: string;
@@ -252,6 +253,35 @@ export function recordConversationAssignment(
   ).run(newId("cas"), conversationId, input.assignedUserId, input.assignedBy ?? null, nowIso());
 }
 
+export function listConversationTags(conversationId: string, db: Db = getDb()): TagRow[] {
+  return db
+    .prepare(
+      `SELECT t.* FROM contact_tags t
+       JOIN conversation_tag_links l ON l.tag_id = t.id
+       WHERE l.conversation_id = ? ORDER BY t.name`,
+    )
+    .all(conversationId) as TagRow[];
+}
+
+export function setConversationTag(
+  organizationId: string,
+  conversationId: string,
+  tagId: string,
+  enabled: boolean,
+  db: Db = getDb(),
+): void {
+  if (enabled) {
+    db.prepare(
+      `INSERT INTO conversation_tag_links (id, organization_id, conversation_id, tag_id, created_at)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT (conversation_id, tag_id) DO NOTHING`,
+    ).run(newId("ctl"), organizationId, conversationId, tagId, nowIso());
+    return;
+  }
+  db.prepare(
+    "DELETE FROM conversation_tag_links WHERE conversation_id = ? AND tag_id = ?",
+  ).run(conversationId, tagId);
+}
+
 /* -------------------------------- templates ------------------------------ */
 
 export function listMessageTemplates(
@@ -381,6 +411,45 @@ export function listCampaignRecipients(
   return db
     .prepare("SELECT * FROM campaign_recipients WHERE campaign_id = ? ORDER BY created_at")
     .all(campaignId) as CampaignRecipientRow[];
+}
+
+export function removeCampaignRecipient(
+  campaignId: string,
+  customerId: string,
+  db: Db = getDb(),
+): void {
+  db.prepare("DELETE FROM campaign_recipients WHERE campaign_id = ? AND customer_id = ?").run(
+    campaignId,
+    customerId,
+  );
+}
+
+export interface CampaignAudienceRow {
+  customer_id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  company_name: string | null;
+  status: string;
+  created_at: string;
+}
+
+/** Planned recipients of a campaign draft, joined to the shared customer record. */
+export function listCampaignAudience(
+  campaignId: string,
+  db: Db = getDb(),
+): CampaignAudienceRow[] {
+  return db
+    .prepare(
+      `SELECT r.customer_id AS customer_id, c.name AS name, c.email AS email,
+              c.phone AS phone, c.company_name AS company_name, r.status AS status,
+              r.created_at AS created_at
+       FROM campaign_recipients r
+       JOIN customers c ON c.id = r.customer_id
+       WHERE r.campaign_id = ?
+       ORDER BY c.name COLLATE NOCASE`,
+    )
+    .all(campaignId) as CampaignAudienceRow[];
 }
 
 /* ------------------------------- automations ----------------------------- */

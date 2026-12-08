@@ -7,6 +7,7 @@ import {
   reviewsOverTime,
 } from "@/server/repositories/reports";
 import { MIN_REVIEW_SAMPLE, averageRating, totalResponses } from "@/lib/review-stats";
+import { BarChart } from "@/components/bar-chart";
 import { Card, EmptyState, PageHeader, Stat, Stars } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -46,28 +47,38 @@ export default async function ReviewsAnalyticsPage() {
         {responses === 0 ? (
           <EmptyState title="No submissions yet" />
         ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Rating</th>
-                  <th className="num">Responses</th>
-                  <th className="num">Share</th>
-                </tr>
-              </thead>
-              <tbody>
-                {distribution.map((row) => (
-                  <tr key={row.rating}>
-                    <td>
-                      <Stars rating={row.rating} /> <span className="subtle">{row.rating} / 5</span>
-                    </td>
-                    <td className="num">{row.count}</td>
-                    <td className="num">{Math.round((row.count / responses) * 100)}%</td>
+          <>
+            <BarChart
+              title="Responses by rating"
+              rows={distribution.map((row) => ({
+                label: `${row.rating} / 5`,
+                value: row.count,
+                valueLabel: `${row.count} (${Math.round((row.count / responses) * 100)}%)`,
+              }))}
+            />
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Rating</th>
+                    <th className="num">Responses</th>
+                    <th className="num">Share</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {distribution.map((row) => (
+                    <tr key={row.rating}>
+                      <td>
+                        <Stars rating={row.rating} /> <span className="subtle">{row.rating} / 5</span>
+                      </td>
+                      <td className="num">{row.count}</td>
+                      <td className="num">{Math.round((row.count / responses) * 100)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

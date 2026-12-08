@@ -8,13 +8,14 @@ import {
   listPipelineStages,
   listTasks,
 } from "@/server/repositories/crm";
-import { getCustomer, listProducts } from "@/server/repositories/shared";
+import { getCompany, getCustomer, listOrganizationUsers, listProducts } from "@/server/repositories/shared";
 import { listInvoices, listQuotations } from "@/server/repositories/invoicer";
 import {
   addDealLineItemAction,
   createDocumentFromDealAction,
   createTaskAction,
   moveDealAction,
+  setDealOwnerAction,
 } from "@/server/actions/crm";
 import { formatMoney, minorToMajorString } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/date";
@@ -44,6 +45,8 @@ export default async function DealDetailPage({
   const items = listDealItems(deal.id);
   const history = listDealStageHistory(deal.id);
   const customer = deal.customer_id ? getCustomer(organization.id, deal.customer_id) : null;
+  const company = deal.company_id ? getCompany(organization.id, deal.company_id) : null;
+  const users = listOrganizationUsers(organization.id);
   const products = listProducts(organization.id);
   const invoices = listInvoices(organization.id).filter((invoice) => invoice.source_deal_id === deal.id);
   const quotations = listQuotations(organization.id).filter(
@@ -96,6 +99,41 @@ export default async function DealDetailPage({
           </form>
           {deal.outcome_reason ? (
             <p className="subtle">Outcome reason: {deal.outcome_reason}</p>
+          ) : null}
+        </Card>
+
+        <Card title="Ownership" description="The owner must belong to this business.">
+          <form action={setDealOwnerAction} className="stack">
+            <input type="hidden" name="dealId" value={deal.id} />
+            <input type="hidden" name="returnTo" value={`/crm/deals/${deal.id}`} />
+            <Field label="Owner" htmlFor="deal-owner">
+              <select
+                id="deal-owner"
+                name="ownerUserId"
+                className="select"
+                defaultValue={deal.owner_user_id ?? ""}
+              >
+                <option value="">Unassigned</option>
+                {users.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.display_name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="row">
+              <SubmitButton className="btn btn-secondary">Save owner</SubmitButton>
+            </div>
+          </form>
+          {company ? (
+            <p className="subtle">
+              Company: <Link href={`/crm/companies/${company.id}`}>{company.name}</Link>
+            </p>
+          ) : null}
+          {deal.lead_id ? (
+            <p className="subtle">
+              Created from <Link href="/crm/leads">a converted lead</Link>.
+            </p>
           ) : null}
         </Card>
 

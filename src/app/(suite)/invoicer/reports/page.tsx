@@ -14,6 +14,7 @@ import { formatDate, todayDateString } from "@/lib/date";
 import { formatQuantity } from "@/lib/quantity";
 import { summarizeInvoices } from "@/lib/invoice-summary";
 import { feedback, query, type SearchParams } from "@/lib/feedback";
+import { BarChart } from "@/components/bar-chart";
 import { Card, EmptyState, Feedback, PageHeader, Stat, StatusBadge } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -143,32 +144,43 @@ export default async function InvoicerReportsPage({
         {byCustomer.length === 0 ? (
           <EmptyState title="No revenue in this period" />
         ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Customer</th>
-                  <th className="num">Invoices</th>
-                  <th className="num">Invoiced</th>
-                  <th className="num">Paid</th>
-                  <th className="num">Outstanding</th>
-                </tr>
-              </thead>
-              <tbody>
-                {byCustomer.map((row) => (
-                  <tr key={row.customer_id}>
-                    <td>
-                      <Link href={`/crm/contacts/${row.customer_id}`}>{row.customer_name}</Link>
-                    </td>
-                    <td className="num">{row.invoice_count}</td>
-                    <td className="num">{formatMoney(row.total_minor, organization.currency)}</td>
-                    <td className="num">{formatMoney(row.paid_minor, organization.currency)}</td>
-                    <td className="num">{formatMoney(row.balance_minor, organization.currency)}</td>
+          <>
+            <BarChart
+              title="Invoiced per customer"
+              rows={byCustomer.map((row) => ({
+                label: row.customer_name,
+                value: row.total_minor,
+                valueLabel: formatMoney(row.total_minor, organization.currency),
+                href: `/crm/contacts/${row.customer_id}`,
+              }))}
+            />
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th className="num">Invoices</th>
+                    <th className="num">Invoiced</th>
+                    <th className="num">Paid</th>
+                    <th className="num">Outstanding</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {byCustomer.map((row) => (
+                    <tr key={row.customer_id}>
+                      <td>
+                        <Link href={`/crm/contacts/${row.customer_id}`}>{row.customer_name}</Link>
+                      </td>
+                      <td className="num">{row.invoice_count}</td>
+                      <td className="num">{formatMoney(row.total_minor, organization.currency)}</td>
+                      <td className="num">{formatMoney(row.paid_minor, organization.currency)}</td>
+                      <td className="num">{formatMoney(row.balance_minor, organization.currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

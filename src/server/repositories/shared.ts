@@ -181,6 +181,17 @@ export function addOrganizationMember(
   ).run(newId("mem"), input.organizationId, input.userId, input.role ?? "owner", nowIso());
 }
 
+export function listOrganizationUsers(organizationId: string, db: Db = getDb()): UserRow[] {
+  return db
+    .prepare(
+      `SELECT u.* FROM users u
+       JOIN organization_members m ON m.user_id = u.id
+       WHERE m.organization_id = ?
+       ORDER BY u.display_name`,
+    )
+    .all(organizationId) as UserRow[];
+}
+
 export function listOrganizationsForUser(userId: string, db: Db = getDb()): OrganizationRow[] {
   return db
     .prepare(
@@ -304,12 +315,72 @@ export function createBranch(
   return branch;
 }
 
+export function setBranchActive(
+  organizationId: string,
+  id: string,
+  isActive: boolean,
+  db: Db = getDb(),
+): void {
+  db.prepare(
+    "UPDATE branches SET is_active = ? WHERE organization_id = ? AND id = ?",
+  ).run(isActive ? 1 : 0, organizationId, id);
+}
+
 /* ------------------------------- customers ------------------------------- */
 
 export interface CustomerQuery {
   search?: string;
   limit?: number;
   offset?: number;
+  sort?: "name" | "newest" | "oldest";
+  lifecycleStage?: string;
+  status?: string;
+  tagId?: string;
+  companyId?: string;
+  ownerUserId?: string;
+}
+
+const CUSTOMER_SORTS: Record<NonNullable<CustomerQuery["sort"]>, string> = {
+  name: "c.name COLLATE NOCASE ASC",
+  newest: "c.created_at DESC",
+  oldest: "c.created_at ASC",
+};
+
+function customerFilters(query: CustomerQuery): { where: string; params: unknown[] } {
+  const params: unknown[] = [];
+  let where = "";
+  const search = query.search?.trim();
+  if (search) {
+    where +=
+      " AND (c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ? OR c.company_name LIKE ?)";
+    const like = `%${search}%`;
+    params.push(like, like, like, like);
+  }
+  if (query.lifecycleStage || query.status || query.ownerUserId) {
+    where += " AND p.id IS NOT NULL";
+    if (query.lifecycleStage) {
+      where += " AND p.lifecycle_stage = ?";
+      params.push(query.lifecycleStage);
+    }
+    if (query.status) {
+      where += " AND p.status = ?";
+      params.push(query.status);
+    }
+    if (query.ownerUserId) {
+      where += " AND p.owner_user_id = ?";
+      params.push(query.ownerUserId);
+    }
+  }
+  if (query.tagId) {
+    where +=
+      " AND EXISTS (SELECT 1 FROM customer_tag_links l WHERE l.customer_id = c.id AND l.tag_id = ?)";
+    params.push(query.tagId);
+  }
+  if (query.companyId) {
+    where += " AND c.company_id = ?";
+    params.push(query.companyId);
+  }
+  return { where, params };
 }
 
 export function listCustomers(
@@ -317,33 +388,28 @@ export function listCustomers(
   query: CustomerQuery = {},
   db: Db = getDb(),
 ): CustomerRow[] {
-  const search = query.search?.trim();
-  const params: unknown[] = [organizationId];
-  let sql = "SELECT * FROM customers WHERE organization_id = ?";
-  if (search) {
-    sql +=
-      " AND (name LIKE ? OR email LIKE ? OR phone LIKE ? OR company_name LIKE ?)";
-    const like = `%${search}%`;
-    params.push(like, like, like, like);
-  }
-  sql += " ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?";
-  params.push(query.limit ?? 100, query.offset ?? 0);
-  return db.prepare(sql).all(...params) as CustomerRow[];
+  const { where, params } = customerFilters(query);
+  const sql =
+    `SELECT c.* FROM customers c
+     LEFT JOIN contact_profiles p ON p.customer_id = c.id
+     WHERE c.organization_id = ?${where}
+     ORDER BY ${CUSTOMER_SORTS[query.sort ?? "name"]}
+     LIMIT ? OFFSET ?`;
+  return db
+    .prepare(sql)
+    .all(organizationId, ...params, query.limit ?? 100, query.offset ?? 0) as CustomerRow[];
 }
 
 export function countCustomers(
   organizationId: string,
-  search?: string,
+  query: CustomerQuery = {},
   db: Db = getDb(),
 ): number {
-  const params: unknown[] = [organizationId];
-  let sql = "SELECT COUNT(*) AS c FROM customers WHERE organization_id = ?";
-  if (search?.trim()) {
-    sql += " AND (name LIKE ? OR email LIKE ? OR phone LIKE ? OR company_name LIKE ?)";
-    const like = `%${search.trim()}%`;
-    params.push(like, like, like, like);
-  }
-  return (db.prepare(sql).get(...params) as { c: number }).c;
+  const { where, params } = customerFilters(query);
+  const sql = `SELECT COUNT(*) AS c FROM customers c
+     LEFT JOIN contact_profiles p ON p.customer_id = c.id
+     WHERE c.organization_id = ?${where}`;
+  return (db.prepare(sql).get(organizationId, ...params) as { c: number }).c;
 }
 
 export function getCustomer(
@@ -489,6 +555,20 @@ export function getCompany(
   );
 }
 
+export function findCompanyByName(
+  organizationId: string,
+  name: string,
+  db: Db = getDb(),
+): CompanyRow | null {
+  return (
+    (db
+      .prepare(
+        "SELECT * FROM companies WHERE organization_id = ? AND LOWER(name) = LOWER(?)",
+      )
+      .get(organizationId, name.trim()) as CompanyRow | undefined) ?? null
+  );
+}
+
 export function createCompany(
   organizationId: string,
   input: {
@@ -522,6 +602,39 @@ export function createCompany(
      VALUES (@id, @organization_id, @name, @website, @industry, @phone, @email, @address, @notes, @created_at, @updated_at)`,
   ).run(company);
   return company;
+}
+
+export function updateCompany(
+  organizationId: string,
+  id: string,
+  input: {
+    name: string;
+    website?: string | null;
+    industry?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    address?: string | null;
+    notes?: string | null;
+  },
+  db: Db = getDb(),
+): void {
+  db.prepare(
+    `UPDATE companies
+     SET name = @name, website = @website, industry = @industry, phone = @phone,
+         email = @email, address = @address, notes = @notes, updated_at = @updated_at
+     WHERE organization_id = @organization_id AND id = @id`,
+  ).run({
+    id,
+    organization_id: organizationId,
+    name: input.name.trim(),
+    website: input.website?.trim() || null,
+    industry: input.industry?.trim() || null,
+    phone: input.phone?.trim() || null,
+    email: input.email?.trim() || null,
+    address: input.address?.trim() || null,
+    notes: input.notes?.trim() || null,
+    updated_at: nowIso(),
+  });
 }
 
 /* ---------------------------- products/services -------------------------- */

@@ -3,6 +3,7 @@ import { nowIso, todayDateString } from "@/lib/date";
 import { multiplyByQuantity } from "@/lib/money";
 import {
   findDuplicateCustomers,
+  getCompany,
   getCustomer,
   getOrganization,
   recordActivity,
@@ -35,11 +36,21 @@ import {
   addMessage,
   createCampaign,
   createConversation,
+  getCampaign,
   getConversation,
   recordConversationAssignment,
+  removeCampaignRecipient,
+  setConversationTag,
   updateCampaignStatus,
   updateConversation,
 } from "@/server/repositories/crm-comms";
+import {
+  getContactProfile,
+  getTask,
+  listTags,
+  type ContactProfileRow,
+} from "@/server/repositories/crm";
+import { findUserById, listOrganizationUsers } from "@/server/repositories/shared";
 import { createSharedCustomer } from "./customers";
 import { createInvoice, createQuotation } from "./invoicer";
 import { runAutomations } from "./automation";
@@ -52,6 +63,23 @@ export const LEAD_STATUSES = [
   "converted",
 ] as const;
 
+/**
+ * Ownership fields may only point at a user who belongs to the organization.
+ * Passing `null` clears the owner.
+ */
+export function assertOrganizationUser(
+  organizationId: string,
+  userId: string | null | undefined,
+  db: Db = getDb(),
+): string | null {
+  if (!userId) return null;
+  const member = listOrganizationUsers(organizationId, db).some((user) => user.id === userId);
+  if (!member || !findUserById(userId, db)) {
+    throw new Error("That user is not a member of this business");
+  }
+  return userId;
+}
+
 export function createLeadRecord(
   organizationId: string,
   input: {
@@ -59,6 +87,7 @@ export function createLeadRecord(
     email?: string | null;
     phone?: string | null;
     companyName?: string | null;
+    companyId?: string | null;
     source?: string | null;
     interest?: string | null;
     status?: string;
@@ -70,8 +99,12 @@ export function createLeadRecord(
   db: Db = getDb(),
 ): LeadRow {
   if (!input.name?.trim()) throw new Error("Lead name is required");
+  const ownerUserId = assertOrganizationUser(organizationId, input.ownerUserId, db);
+  if (input.companyId && !getCompany(organizationId, input.companyId, db)) {
+    throw new Error("Selected company does not exist");
+  }
   return transaction(() => {
-    const lead = createLead(organizationId, input, db);
+    const lead = createLead(organizationId, { ...input, ownerUserId }, db);
     recordAuditEvent(
       {
         organizationId,
@@ -122,6 +155,68 @@ export function setLeadStatus(
 }
 
 /**
+ * Updates the editable lead fields, including owner and company. The lead's
+ * conversion link is never touched here.
+ */
+export function updateLeadDetails(
+  organizationId: string,
+  leadId: string,
+  input: {
+    name?: string;
+    email?: string | null;
+    phone?: string | null;
+    companyName?: string | null;
+    companyId?: string | null;
+    source?: string | null;
+    interest?: string | null;
+    priority?: string;
+    notes?: string | null;
+    ownerUserId?: string | null;
+  },
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): LeadRow {
+  const lead = getLead(organizationId, leadId, db);
+  if (!lead) throw new Error("Lead not found");
+  const patch: Partial<LeadRow> = {};
+  if (input.name !== undefined) {
+    if (!input.name.trim()) throw new Error("Lead name is required");
+    patch.name = input.name.trim();
+  }
+  if (input.email !== undefined) patch.email = input.email?.trim() || null;
+  if (input.phone !== undefined) patch.phone = input.phone?.trim() || null;
+  if (input.companyName !== undefined) patch.company_name = input.companyName?.trim() || null;
+  if (input.companyId !== undefined) {
+    if (input.companyId && !getCompany(organizationId, input.companyId, db)) {
+      throw new Error("Selected company does not exist");
+    }
+    patch.company_id = input.companyId || null;
+  }
+  if (input.source !== undefined) patch.source = input.source?.trim() || null;
+  if (input.interest !== undefined) patch.interest = input.interest?.trim() || null;
+  if (input.priority !== undefined) patch.priority = input.priority || "medium";
+  if (input.notes !== undefined) patch.notes = input.notes?.trim() || null;
+  if (input.ownerUserId !== undefined) {
+    patch.owner_user_id = assertOrganizationUser(organizationId, input.ownerUserId, db);
+  }
+
+  transaction(() => {
+    updateLead(organizationId, leadId, patch, db);
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "lead.update",
+        entityType: "lead",
+        entityId: leadId,
+      },
+      db,
+    );
+  }, db);
+  return getLead(organizationId, leadId, db) as LeadRow;
+}
+
+/**
  * Converts a lead into a shared customer and, optionally, a deal. When a
  * matching customer already exists the lead is linked to it instead of
  * creating a second customer record.
@@ -162,6 +257,7 @@ export function convertLeadToCustomer(
           email: lead.email,
           phone: lead.phone,
           companyName: lead.company_name,
+          companyId: lead.company_id,
           notes: lead.notes,
         },
         { userId: options.userId ?? null, sourceApp: "crm" },
@@ -291,6 +387,10 @@ export function createDealRecord(
   if (input.customerId && !getCustomer(organizationId, input.customerId, db)) {
     throw new Error("Selected customer does not exist");
   }
+  if (input.companyId && !getCompany(organizationId, input.companyId, db)) {
+    throw new Error("Selected company does not exist");
+  }
+  const ownerUserId = assertOrganizationUser(organizationId, input.ownerUserId, db);
   const organization = getOrganization(organizationId, db);
 
   return transaction(() => {
@@ -305,7 +405,7 @@ export function createDealRecord(
         valueMinor: input.valueMinor,
         currency: organization?.currency ?? "USD",
         expectedCloseDate: input.expectedCloseDate ?? null,
-        ownerUserId: input.ownerUserId ?? null,
+        ownerUserId,
         probability: stage.win_probability,
         notes: input.notes ?? null,
       },
@@ -414,6 +514,32 @@ export function moveDealToStage(
       db,
     );
     return getDeal(organizationId, dealId, db) as DealRow;
+  }, db);
+}
+
+export function setDealOwner(
+  organizationId: string,
+  dealId: string,
+  ownerUserId: string | null,
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): void {
+  const deal = getDeal(organizationId, dealId, db);
+  if (!deal) throw new Error("Deal not found");
+  const owner = assertOrganizationUser(organizationId, ownerUserId, db);
+  transaction(() => {
+    updateDeal(organizationId, dealId, { owner_user_id: owner }, db);
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "deal.owner",
+        entityType: "deal",
+        entityId: dealId,
+        metadata: { ownerUserId: owner },
+      },
+      db,
+    );
   }, db);
 }
 
@@ -538,8 +664,12 @@ export function createTaskRecord(
   db: Db = getDb(),
 ): TaskRow {
   if (!input.title?.trim()) throw new Error("Task title is required");
+  const assignedUserId = assertOrganizationUser(organizationId, input.assignedUserId, db);
+  if (input.companyId && !getCompany(organizationId, input.companyId, db)) {
+    throw new Error("Selected company does not exist");
+  }
   return transaction(() => {
-    const task = createTask(organizationId, input, db);
+    const task = createTask(organizationId, { ...input, assignedUserId }, db);
     if (task.customer_id) {
       recordActivity(
         {
@@ -580,6 +710,31 @@ export function completeTask(
         action: "task.complete",
         entityType: "task",
         entityId: taskId,
+      },
+      db,
+    );
+  }, db);
+}
+
+export function assignTask(
+  organizationId: string,
+  taskId: string,
+  assignedUserId: string | null,
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): void {
+  if (!getTask(organizationId, taskId, db)) throw new Error("Task not found");
+  const assignee = assertOrganizationUser(organizationId, assignedUserId, db);
+  transaction(() => {
+    updateTask(organizationId, taskId, { assigned_user_id: assignee }, db);
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "task.assign",
+        entityType: "task",
+        entityId: taskId,
+        metadata: { assignedUserId: assignee },
       },
       db,
     );
@@ -716,11 +871,45 @@ export function assignConversation(
   options: { userId?: string | null } = {},
   db: Db = getDb(),
 ): void {
+  if (!getConversation(organizationId, conversationId, db)) {
+    throw new Error("Conversation not found");
+  }
+  const assignee = assertOrganizationUser(organizationId, assignedUserId, db);
   transaction(() => {
-    updateConversation(organizationId, conversationId, { assigned_user_id: assignedUserId }, db);
+    updateConversation(organizationId, conversationId, { assigned_user_id: assignee }, db);
     recordConversationAssignment(
       conversationId,
-      { assignedUserId, assignedBy: options.userId ?? null },
+      { assignedUserId: assignee, assignedBy: options.userId ?? null },
+      db,
+    );
+  }, db);
+}
+
+export function tagConversation(
+  organizationId: string,
+  conversationId: string,
+  tagId: string,
+  enabled: boolean,
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): void {
+  if (!getConversation(organizationId, conversationId, db)) {
+    throw new Error("Conversation not found");
+  }
+  if (!listTags(organizationId, db).some((tag) => tag.id === tagId)) {
+    throw new Error("Tag not found");
+  }
+  transaction(() => {
+    setConversationTag(organizationId, conversationId, tagId, enabled, db);
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "conversation.tag",
+        entityType: "conversation",
+        entityId: conversationId,
+        metadata: { tagId, enabled },
+      },
       db,
     );
   }, db);
@@ -792,4 +981,109 @@ export function markCampaignManuallyCompleted(
   db: Db = getDb(),
 ): void {
   updateCampaignStatus(organizationId, campaignId, "completed_manual", db);
+}
+
+export function addCampaignAudienceMember(
+  organizationId: string,
+  campaignId: string,
+  customerId: string,
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): void {
+  if (!getCampaign(organizationId, campaignId, db)) throw new Error("Campaign not found");
+  if (!getCustomer(organizationId, customerId, db)) throw new Error("Customer not found");
+  transaction(() => {
+    addCampaignRecipient(campaignId, customerId, db);
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "campaign.audience_add",
+        entityType: "campaign",
+        entityId: campaignId,
+        metadata: { customerId },
+      },
+      db,
+    );
+  }, db);
+}
+
+export function removeCampaignAudienceMember(
+  organizationId: string,
+  campaignId: string,
+  customerId: string,
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): void {
+  if (!getCampaign(organizationId, campaignId, db)) throw new Error("Campaign not found");
+  transaction(() => {
+    removeCampaignRecipient(campaignId, customerId, db);
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "campaign.audience_remove",
+        entityType: "campaign",
+        entityId: campaignId,
+        metadata: { customerId },
+      },
+      db,
+    );
+  }, db);
+}
+
+/* ---------------------------- contact profiles --------------------------- */
+
+/**
+ * Saves the CRM-only profile of a shared customer. Fields that are not sent
+ * keep their stored value, so saving the profile never clears the last-contact
+ * timestamp that activities maintain.
+ */
+export function saveContactProfile(
+  organizationId: string,
+  customerId: string,
+  input: {
+    ownerUserId?: string | null;
+    lifecycleStage?: string;
+    status?: string;
+    source?: string | null;
+    sourceDetail?: string | null;
+  },
+  options: { userId?: string | null } = {},
+  db: Db = getDb(),
+): ContactProfileRow {
+  if (!getCustomer(organizationId, customerId, db)) throw new Error("Customer not found");
+  const existing = getContactProfile(organizationId, customerId, db);
+  const ownerUserId =
+    input.ownerUserId === undefined
+      ? (existing?.owner_user_id ?? null)
+      : assertOrganizationUser(organizationId, input.ownerUserId, db);
+
+  transaction(() => {
+    upsertContactProfile(
+      organizationId,
+      customerId,
+      {
+        ownerUserId,
+        lifecycleStage: input.lifecycleStage ?? existing?.lifecycle_stage ?? "prospect",
+        status: input.status ?? existing?.status ?? "active",
+        source: input.source === undefined ? (existing?.source ?? null) : input.source,
+        sourceDetail:
+          input.sourceDetail === undefined ? (existing?.source_detail ?? null) : input.sourceDetail,
+        lastContactedAt: existing?.last_contacted_at ?? null,
+      },
+      db,
+    );
+    recordAuditEvent(
+      {
+        organizationId,
+        userId: options.userId ?? null,
+        action: "contact_profile.update",
+        entityType: "customer",
+        entityId: customerId,
+      },
+      db,
+    );
+  }, db);
+  return getContactProfile(organizationId, customerId, db) as ContactProfileRow;
 }
