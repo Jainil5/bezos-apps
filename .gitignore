@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+build/
+# Local runtime data: SQLite database, WAL files and uploaded files.
+local/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+coverage/
