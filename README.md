@@ -73,15 +73,40 @@ npm run seed:demo
 
 This loads **"Brew Cafe (Sample Data)"** — a small, clearly labelled demo workspace. Every record it creates is sample content, and `npm run db:reset -- --yes` removes all of it.
 
-The script prints the sign-in details and two review links:
+The script prints the sign-in details and live review links:
 
 - sign in as `alex@brewcafe.example` / `brewcafe-demo`
-- one **open** review link you can open without signing in (mobile-friendly public page)
-- one **already answered** link, so you can see how a closed link behaves
+- three **open** review links you can submit from a phone without signing in
+- already answered, expired and cancelled links, so you can see how each state behaves
 
-The sample data includes a quotation converted to an invoice, a partial payment, an overdue invoice, a converted lead with a won deal, a task, a conversation, two automation rules (one local action, one that is recorded as *skipped* because no messaging provider exists), and a submitted review with per-item ratings and an open complaint.
+The seed builds a full pitch workspace rather than a skeleton: 8 customers with
+owners, lifecycle stages, sources, tags and attachments; 3 companies with linked
+contacts, leads and deals; 5 leads across every status (one converted into a customer
+and a won deal); 5 deals spread over the pipeline including a lost one with a reason
+and line items; tasks that are overdue, due today, upcoming and completed; 3
+conversations with messages, an internal note and tags; 2 message templates and 2
+campaign drafts with an audience and rendered previews; quotations in draft, accepted
+and rejected states; 11 invoices over four months with paid, partially paid, overdue,
+cancelled and draft records, including one voided payment kept for the audit trail;
+and 11 review submissions covering two branches, per-item ratings and complaints in
+open, in-progress and resolved states.
 
-`npm run seed:demo` refuses to run when a local account already exists, so it can never overwrite real data.
+Four automation rules fire while seeding, so the automations page shows real
+execution history: local actions recorded as `success` and the WhatsApp/webhook
+actions recorded as `skipped`, never as sent.
+
+`npm run seed:demo` refuses to run when a local account already exists, so it can
+never overwrite real data. Review links are printed against
+`http://localhost:3000`; set `BEZOS_DEMO_BASE_URL` if you serve the app on another
+port or host (`BEZOS_DEMO_BASE_URL=http://localhost:3100 npm run seed:demo`).
+
+## Connecting a backend later
+
+See [api-setup.md](./api-setup.md) for the planned integration surface: which routes
+we intend to add, exactly which fields leave the device on each call, what the
+provider is allowed to change locally, which tables receive the results, and the
+truthfulness rules that must survive the connection (no `sent` without a provider
+report, no AI output without a stored analysis job).
 
 ## Scripts
 
