@@ -83,11 +83,12 @@ export function minorToMajorString(
 export function formatMoney(
   amountMinor: number,
   currency: CurrencyCode = "USD",
+  locale = "en-US",
 ): string {
   const digits = minorUnitDigits(currency);
   const major = amountMinor / Math.pow(10, digits);
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(locale, {
       style: "currency",
       currency,
       minimumFractionDigits: digits,

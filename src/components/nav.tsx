@@ -53,15 +53,29 @@ const REVIEWS_NAV: NavItem[] = [
   { href: "/reviews/settings", label: "Settings" },
 ];
 
-function activeApp(pathname: string): "suite" | "invoicer" | "crm" | "reviews" {
+const CA_NAV: NavItem[] = [
+  { href: "/ca", label: "Overview" },
+  { href: "/ca/clients", label: "Clients" },
+  { href: "/ca/upload", label: "Statements" },
+  { href: "/ca/transactions", label: "Ledger" },
+  { href: "/ca/review", label: "Review queue" },
+  { href: "/ca/categories", label: "Chart & rules" },
+  { href: "/ca/analyze", label: "Analytics" },
+  { href: "/ca/ask", label: "Ask AI" },
+  { href: "/ca/reports", label: "Reports" },
+  { href: "/ca/settings", label: "Firm settings" },
+];
+
+function activeApp(pathname: string): "suite" | "invoicer" | "crm" | "reviews" | "ca" {
   if (pathname.startsWith("/invoicer")) return "invoicer";
   if (pathname.startsWith("/crm")) return "crm";
   if (pathname.startsWith("/reviews")) return "reviews";
+  if (pathname.startsWith("/ca")) return "ca";
   return "suite";
 }
 
 function isCurrent(pathname: string, href: string): boolean {
-  if (href === "/invoicer" || href === "/crm" || href === "/reviews" || href === "/dashboard") {
+  if (href === "/invoicer" || href === "/crm" || href === "/reviews" || href === "/ca" || href === "/dashboard") {
     return pathname === href;
   }
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -77,9 +91,19 @@ export function SidebarNav() {
         ? CRM_NAV
         : app === "reviews"
           ? REVIEWS_NAV
-          : SUITE_NAV;
+          : app === "ca"
+            ? CA_NAV
+            : SUITE_NAV;
   const groupLabel =
-    app === "invoicer" ? "Invoicer" : app === "crm" ? "CRM" : app === "reviews" ? "Reviews AI" : "Suite";
+    app === "invoicer"
+      ? "Invoicer"
+      : app === "crm"
+        ? "CRM"
+        : app === "reviews"
+          ? "Reviews AI"
+          : app === "ca"
+            ? "CA Assist"
+            : "Suite";
 
   return (
     <nav aria-label={`${groupLabel} navigation`}>
@@ -109,6 +133,7 @@ export function AppSwitcher() {
     { href: "/invoicer", label: "Invoicer", key: "invoicer" },
     { href: "/crm", label: "CRM", key: "crm" },
     { href: "/reviews", label: "Reviews AI", key: "reviews" },
+    { href: "/ca", label: "CA Assist", key: "ca" },
   ];
   return (
     <div className="app-switcher" role="navigation" aria-label="App switcher">

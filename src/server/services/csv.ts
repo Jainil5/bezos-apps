@@ -55,11 +55,12 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
     .join("\n");
 }
 
-export function csvResponse(body: string, filename: string): Response {
+export function csvResponse(body: string, filename: string, extraHeaders: Record<string, string> = {}): Response {
   return new Response(body, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
+      ...extraHeaders,
     },
   });
 }

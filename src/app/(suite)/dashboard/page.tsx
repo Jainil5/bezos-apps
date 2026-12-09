@@ -5,6 +5,7 @@ import { listInvoices } from "@/server/repositories/invoicer";
 import { listDeals } from "@/server/repositories/crm";
 import { listReviewRequests, listSubmissions } from "@/server/repositories/reviews";
 import { countContacts } from "@/server/repositories/reports";
+import { firmDashboard } from "@/server/ca/services/firm";
 import { formatDateTime } from "@/lib/date";
 import { feedback, type SearchParams } from "@/lib/feedback";
 import { Badge, Card, EmptyState, Feedback, PageHeader } from "@/components/ui";
@@ -25,6 +26,7 @@ export default async function DashboardPage({
   const requests = listReviewRequests(organization.id);
   const submissions = listSubmissions(organization.id);
   const activities = listRecentActivities(organization.id, 12);
+  const ca = firmDashboard(organization.id);
 
   const openDeals = deals.filter((deal) => deal.status === "open").length;
   const outstandingMinor = invoices
@@ -60,13 +62,23 @@ export default async function DashboardPage({
           ? "No review requests yet"
           : `${requests.length} request(s), ${submissions.length} submission(s)`,
     },
+    {
+      href: "/ca",
+      name: "CA Assist",
+      description:
+        "Bank statements parsed into a transaction ledger, categorised with a fixed chart of accounts and asked in plain English.",
+      /* Its own database: until a firm exists this workspace has simply not opened it. */
+      status: ca
+        ? `${ca.clients} client(s), ${ca.pendingReview} line(s) awaiting review`
+        : "Separate ledger database — not opened yet",
+    },
   ];
 
   return (
     <div className="stack">
       <PageHeader
         title={organization.name}
-        description={`${organization.currency} · ${organization.timezone} · one workspace for all three apps`}
+        description={`${organization.currency} · ${organization.timezone} · one workspace for all four apps`}
       >
         <Link className="btn btn-secondary" href="/settings/business">
           Business settings
@@ -75,7 +87,7 @@ export default async function DashboardPage({
 
       <Feedback notice={notice} error={error} />
 
-      <div className="grid grid-3">
+      <div className="grid grid-4">
         {apps.map((app) => (
           <Link
             key={app.href}

@@ -72,6 +72,17 @@ describe("UX: empty states", () => {
       { page: "src/app/(suite)/reviews/customers/page.tsx" },
       { page: "src/app/(suite)/reviews/analytics/page.tsx" },
       { page: "src/app/(suite)/reviews/insights/page.tsx" },
+      { page: "src/app/(suite)/ca/page.tsx" },
+      { page: "src/app/(suite)/ca/clients/page.tsx" },
+      { page: "src/app/(suite)/ca/clients/[id]/page.tsx" },
+      { page: "src/app/(suite)/ca/upload/page.tsx" },
+      { page: "src/app/(suite)/ca/transactions/page.tsx" },
+      { page: "src/app/(suite)/ca/review/page.tsx" },
+      { page: "src/app/(suite)/ca/categories/page.tsx" },
+      { page: "src/app/(suite)/ca/analyze/page.tsx" },
+      { page: "src/app/(suite)/ca/ask/page.tsx" },
+      { page: "src/app/(suite)/ca/reports/page.tsx" },
+      { page: "src/app/(suite)/ca/settings/page.tsx" },
     ];
     for (const entry of pages) {
       const source = read(entry.page) + (entry.shared ? read(entry.shared) : "");

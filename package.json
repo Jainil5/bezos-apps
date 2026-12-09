@@ -2,7 +2,7 @@
   "name": "bezos-business-suite",
   "version": "0.1.0",
   "private": true,
-  "description": "Local-first business suite: Invoicer, CRM and Reviews AI on one login and one shared SQLite database.",
+  "description": "Local-first business suite: Invoicer, CRM, Reviews AI and CA Assist on one login, with the CA ledger on its own SQLite database.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,7 +12,10 @@
     "test:watch": "vitest",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:reset": "tsx scripts/reset.ts",
-    "seed:demo": "tsx scripts/seed-demo.ts"
+    "seed:demo": "tsx scripts/seed-demo.ts",
+    "db:migrate:ca": "tsx scripts/migrate-ca.ts",
+    "db:reset:ca": "tsx scripts/reset-ca.ts",
+    "seed:ca": "tsx scripts/seed-ca.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

@@ -822,3 +822,97 @@ table.table th.num {
     padding: 0;
   }
 }
+
+/* ------------------------------- CA Assist ------------------------------- */
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+pre.sql {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  white-space: pre;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.chip:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.meter {
+  display: block;
+  height: 6px;
+  min-width: 56px;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+.meter-fill.meter-warn {
+  background: var(--warning);
+}
+.meter-fill.meter-bad {
+  background: var(--danger);
+}
+
+.indent-1 {
+  padding-left: 26px;
+}
+
+.evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px 18px;
+  padding: 10px 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.evidence span {
+  color: var(--text-subtle);
+}
+
+.evidence b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+details.raw summary {
+  cursor: pointer;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+.nowrap {
+  white-space: nowrap;
+}

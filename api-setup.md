@@ -28,6 +28,7 @@ service. Every integration point below is either absent or shown in the UI as
 | AI analysis | Tables exist, never written, UI says "Not available yet" | Filled by the analysis service only |
 | Messaging (WhatsApp, email, SMS) | Manual records, labelled "recorded only" | Real delivery with provider statuses |
 | Attachments | Files on this machine only | Object storage, same `attachments` rows |
+| CA Assist ledger (separate SQLite file) | Statements in via the parser contract, rules, review queue, Ask AI from SQL | Adds the statement parser service and, optionally, a model behind the question → query step |
 
 Placeholder tables already created and currently unused, which is exactly where
 backend results land:
@@ -70,6 +71,8 @@ BEZOS_API_KEY=...                                     # server-only secret, neve
 BEZOS_API_WEBHOOK_SECRET=...                          # HMAC key for inbound webhooks
 BEZOS_API_TIMEOUT_MS=8000
 BEZOS_APP_BASE_URL=http://localhost:3100              # used in outbound links
+BEZOS_CA_DB_PATH=...                                  # CA Assist ledger file (default local/data/ca-assist.sqlite)
+BEZOS_CA_INGEST_TOKEN=...                             # shared secret for /api/ca writes; unset means no machine access at all
 ```
 
 Secrets live in the server environment only. They are never written to SQLite,
@@ -274,6 +277,151 @@ review the claim came from. The assistant may propose actions (create a task, dr
 a message, draft a quote) but each proposal renders as a reviewable draft that the
 user confirms — the same rule already used by campaigns and attachments.
 
+### 4.8 CA Assist — statement parser (inbound, endpoint already built)
+
+CA Assist is the receiving end, so this integration is a *caller*, not a client we write. The
+route exists today at `POST /api/ca/statements` and is the only write door the parser backend
+will use. The full contract is in [ca-assist.md](./ca-assist.md); what a parser sends:
+
+```
+POST /api/ca/statements
+x-ca-ingest-token: $BEZOS_CA_INGEST_TOKEN
+content-type: application/json
+```
+
+```json
+{
+  "client_id": "clt_0b370598-...",
+  "source": "parser",
+  "statement": {
+    "bank_name": "HDFC Bank",
+    "account_number": "50200044771",
+    "account_type": "current",
+    "ifsc": "HDFC0000078",
+    "currency": "INR",
+    "file_name": "hdfc-2026-11-statement.csv",
+    "period_start": "2026-11-01",
+    "period_end": "2026-11-30",
+    "opening_balance": "5,00,000.00",
+    "closing_balance": "4,83,000.00",
+    "parser_name": "statement-parser-service",
+    "parser_version": "1.4.2",
+    "transactions": [
+      {
+        "posted_on": "2026-11-03",
+        "narration": "UPI CR FABRIC BUYER SURAT",
+        "amount": "1,20,000.00",
+        "balance": "6,20,000.00",
+        "category_hint": "Business income",
+        "confidence": 0.8,
+        "source_page": 1,
+        "source_line": 2,
+        "raw_text": "03-11-2026,UPI CR FABRIC BUYER SURAT,120000.00,620000.00"
+      }
+    ]
+  }
+}
+```
+
+What leaves the device, in the reverse direction (the PDF itself, plus bank name, account
+number, period and the client reference). No GSTIN, PAN, or any other client identifier is
+needed for a parse. `account_number` is masked to the last four digits before it is stored, and
+the stored row never holds the full number.
+
+Response — `200` with what the app actually did, never a promise:
+
+```json
+{
+  "ok": true,
+  "duplicate": false,
+  "statement_id": "stm_73f7eb37-...",
+  "inserted": 4,
+  "skipped_duplicates": 0,
+  "validation": { "status": "passed", "statement_is_complete": true, "drift": "0.00", "lines": 4, "failed_checks": [] },
+  "categorisation": { "total": 4, "auto": 4, "pending": 0, "transfers": 1, "flagged": 0, "bySource": { "client_rule": 1, "firm_rule": 2, "parser": 1, "manual": 0, "unset": 0 } },
+  "review_queue": "/ca/review?clientId=clt_0b370598-..."
+}
+```
+
+Codes: `400` contract problem (with the first offending field named), `401` no credential,
+`403` tenant not reachable by that credential, `404` unknown client or account, `413` over
+12 MB, `415` non-JSON (CSV files go through `/ca/upload`), `503` the CA database is not ready.
+
+Auth and idempotency, as implemented in `src/server/ca/api-auth.ts`:
+
+- A machine caller presents `x-ca-ingest-token` (or `Authorization: Bearer`) equal to the
+  server-side `BEZOS_CA_INGEST_TOKEN`, compared in constant time. When the variable is unset,
+  machine calls do not exist and the routes are session-only — fail closed.
+- A shared secret is not allowed to pick a tenant: the caller must name `firm_id` or
+  `organization_id`, and the write stays inside that firm.
+- Re-posting the same statement is a no-op: `statements` has a unique index on
+  (`account_id`, `file_hash`), and a replay returns `duplicate: true` with `inserted: 0`.
+- A parser must **not** be able to declare a statement complete. `validation.status` comes from
+  the balance checks the app runs, so a parser that reports a closing balance its own lines
+  disagree with gets `failed` and a `drift` figure, not a green tick.
+
+If the parse itself should run remotely, add `POST /v1/statement-parses` on the backend (file
+reference in, job id out) and have it call the route above on completion. The app-side work is
+one job row and a webhook; `ingestStatement()` stays the single write path either way.
+
+### 4.9 CA Assist — Ask AI (outbound model call)
+
+`src/server/ca/services/agent.ts` currently turns a question into a query with a deterministic
+intent engine. A hosted model replaces **only** that step; the intent handlers, the SQL
+templates and the answer shape stay, because the product's claim is that every figure can be
+re-run. The app-side route is `POST /api/ca/ask` and its response carries
+`query.sql`, `query.params`, `columns`, `rows`, `headline`, `explanation` and `caveats`.
+
+```
+POST /v1/ca/query-plan
+```
+
+```json
+{
+  "firm_id": "frm_6abc6244-...",
+  "client_id": "clt_0b370598-...",
+  "question": "How much did I spend on rent this financial year?",
+  "as_of": "2026-12-09",
+  "currency": "INR",
+  "confidence_threshold_bps": 8000,
+  "chart_of_accounts": ["Rent & premises", "Salaries & staff", "…heads and sub-categories…"],
+  "tables": ["transactions", "statements", "categories", "accounts", "rules"]
+}
+```
+
+Response must be a plan, not a number:
+
+```json
+{
+  "intent": "category_total",
+  "sql": "SELECT c.name AS category, SUM(...) AS total_minor FROM transactions t JOIN categories c ON ... WHERE t.firm_id = @firmId AND t.posted_on BETWEEN @from AND @to",
+  "params": { "firmId": "frm_6abc6244-...", "from": "2026-04-01", "to": "2027-03-31", "categoryId": "cat_91f7532c-..." },
+  "explanation": "Rent & premises for FY 26-27, transfers excluded.",
+  "caveats": ["Lines below the 80% threshold are counted where a human has not reviewed them yet."]
+}
+```
+
+Rules a hosted planner must satisfy. Today's engine satisfies them by construction — it emits
+only its own templates — so this list is the contract to preserve when a model replaces the
+`classify()` step, not code that already exists:
+
+1. One read-only `SELECT`. Reject anything containing `;`, a write keyword, or a table outside
+   the allow-list, and log the rejection as `unsupported`.
+2. Parameterised, and constrained by `firm_id`. The app binds the tenant itself; it never takes
+   the tenant from text the model produced.
+3. Arithmetic happens in SQLite. The model returns a query, not a total, an average or a count,
+   and the rows that come back are the answer.
+4. The app applies its own row limit and period bound rather than trusting the model's.
+5. Forecasting stays refused. A question about next quarter or a tax "what if" is
+   `unsupported` with examples, whatever a model says.
+
+Local writes on every question, model-backed or not: one `agent_queries` row with `question`,
+`intent`, `query_sql`, `params_json`, `row_count`, `status`, `provider` and `model`. Today
+`provider` is `local-rule-engine` and `model` is null; a hosted call writes the real provider
+and model id there. The Ask AI screen prints both, alongside the SQL and the rows — a
+model-backed answer is labelled as one, and nothing in the UI lets a generated figure stand
+without the query that produced it.
+
 ## 5. Where the code plugs in
 
 | Concern | File | Change needed |
@@ -285,6 +433,10 @@ user confirms — the same rule already used by campaigns and attachments.
 | AI results display | `src/app/(suite)/reviews/insights/page.tsx`, `analytics/page.tsx` | swap the "Not available yet" card for stored analyses, with model + timestamp + evidence links |
 | Webhook endpoints | new `src/app/api/webhooks/[source]/route.ts` | signature verification before any database write |
 | Sync | new `src/server/services/sync.ts` + migration `006_backend_integration.sql` | remote id columns, sync watermark, conflict state |
+| Statement parser entry | `src/app/api/ca/statements/route.ts` | built; the parser backend only needs to call it with `x-ca-ingest-token` |
+| Parse job (optional) | new `src/server/ca/services/parse-jobs.ts` | ask a hosted parser to read a file, then let it post back; `ingestStatement()` stays the single write path |
+| Ask AI question → query | `src/server/ca/services/agent.ts` (`classify()`) | swap the intent engine for a model call; every answer keeps its SQL, params, rows, provider and model |
+| Machine-access display | `src/app/(suite)/ca/settings/page.tsx` | built; reports `BEZOS_CA_INGEST_TOKEN` as configured or not, never its value |
 
 Planned migration `006_backend_integration.sql` adds: `consent_to_message` and
 `consent_captured_at` on `contact_profiles`, `external_id`/`platform` on
@@ -303,6 +455,11 @@ index on `message_deliveries (organization_id, entity_type, entity_id, created_a
 6. Sync for multi-device.
 7. Assistant last, once the write paths above are boring and reliable.
 
+CA Assist does not wait for that list: its ingest endpoint and its ledger already work, so the
+parser service can be built and pointed at a staging install independently. Its order is
+(1) parser posts into `/api/ca/statements` for one bank, (2) validation findings drive parser
+fixes, (3) a second bank and the review queue, (4) only then a model behind Ask AI.
+
 Each step ships with tests for: consent filtering, idempotency-key replay, provider
 error handling, organization-scope rejection, and the UI claim never exceeding the
 stored status.
@@ -317,3 +474,7 @@ stored status.
 - Pii sent is documented here, in code comments, and in the privacy note.
 - Replaying a webhook or retrying a send cannot double-charge, double-send or
   double-write.
+- A parsed statement is only "complete" when the app's own balance checks pass, whatever the
+  parser claimed about it.
+- Every CA figure, on screen or in an export, traces to stored transaction rows and can be
+  re-run; an Ask AI answer without its SQL and rows is a bug, not a nicer UI.
