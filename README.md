@@ -32,6 +32,26 @@ npm run build
 npm run start
 ```
 
+### Serving it for a demo or a preview link
+
+```bash
+npm run build
+npm run serve            # node server.js — 0.0.0.0:3100 unless PORT/HOST say otherwise
+```
+
+`npm run serve` starts the built app through `server.js`, which pins the three things
+that decide whether a URL handed to someone else actually loads:
+
+- it binds **every interface** (`0.0.0.0`), so a proxy or another machine can connect — a
+  loopback-only listener looks open locally and answers nothing to the visitor;
+- it listens on **one known port**, taken from `PORT`, so the link matches the listener;
+- it adds **no framing headers**, and nothing else in the app does either, so the page can
+  render inside an embedded preview.
+
+Serve the build rather than `next dev` for a demo: there is no compile-on-first-request
+stall, and `next dev` would additionally need `BEZOS_ALLOWED_DEV_ORIGINS` naming the proxy
+hostname before it serves its own assets there.
+
 ### Environment variables (all optional)
 
 | Variable | Default | Purpose |
@@ -41,6 +61,8 @@ npm run start
 | `BEZOS_FILES_DIR` | `local/files` | Directory for local file storage |
 | `BEZOS_CA_DB_PATH` | `local/data/ca-assist.sqlite` | Full path to the CA Assist ledger database |
 | `BEZOS_CA_INGEST_TOKEN` | unset | Shared secret a statement parser must present to `POST /api/ca/statements`; when unset, that endpoint accepts only a signed-in session |
+| `PORT` / `HOST` | `3100` / `0.0.0.0` | Used by `server.js` (`npm run serve`) — the address the app listens on |
+| `BEZOS_ALLOWED_DEV_ORIGINS` | unset | Extra hostnames allowed to request `next dev` assets, e.g. a preview proxy or tunnel host. Comma-separated, hostname only (no scheme, no port); `*` is one label, `**` one or more |
 
 The `local/` directory holds runtime data and is git-ignored. Back it up to back up the workspace. Two separate database files are used on purpose — see [Migrations](#migrations).
 
@@ -149,6 +171,7 @@ inbound statement-parser contract and the outbound Ask AI model call — read
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build` / `npm run start` | Production build and server |
+| `npm run serve` | Serve the built app from `server.js` on `HOST:PORT` (default `0.0.0.0:3100`) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | All test suites (vitest) |
 | `npm run test:watch` | Vitest in watch mode |
